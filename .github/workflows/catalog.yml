@@ -93,6 +93,9 @@ jobs:
           git bundle verify /tmp/validated/catalog.bundle
           git fetch /tmp/validated/catalog.bundle HEAD
           git merge-base --is-ancestor HEAD FETCH_HEAD
+          while IFS= read -r -d "" file; do
+            case "$file" in unity-catalog.json|unity-marketplace.json|identities.json|releases.lock.json|status.json|directory.json|last-snapshot.json) ;; *) echo "Unexpected publication path"; exit 1;; esac
+          done < <(git diff --name-only -z HEAD FETCH_HEAD)
           gh auth setup-git
           git push origin FETCH_HEAD:main
         env:
