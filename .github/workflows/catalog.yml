@@ -1,6 +1,9 @@
 name: Community catalog
 run-name: Catalog ${{ inputs.validation_id }}
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/catalog.yml']
   schedule:
     - cron: '45 */3 * * *'
   workflow_dispatch:
@@ -8,6 +11,10 @@ on:
       dry_run:
         type: boolean
         default: true
+      full_verify:
+        description: Start or resume bounded full verification (never scheduled)
+        type: boolean
+        default: false
       validation_id:
         type: string
 permissions:
@@ -18,6 +25,7 @@ concurrency:
 jobs:
   generate:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -26,7 +34,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: orbty-ai/unity-community-mirror
-          ref: acc0dcd1b68356b6488814d0a5738eb4daacef71
+          ref: 07d8a14280c267954c909f25e29e1908a6b2a9a2
           path: _engine
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -44,40 +52,11 @@ jobs:
           name: generated-catalog
           path: |
             /tmp/catalog.bundle
-            /tmp/installer-proof.json
-  verify_installation:
-    needs: generate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: orbty-ai/unity-community-mirror
-          ref: acc0dcd1b68356b6488814d0a5738eb4daacef71
-          path: _engine
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '24'
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: generated-catalog
-          path: /tmp/generated
-      - run: |
-          git fetch /tmp/generated/catalog.bundle HEAD
-          git show FETCH_HEAD:unity-catalog.json > unity-catalog.json
-          node _engine/scripts/verify-catalog.mjs
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: installer-proof
-          path: /tmp/installer-proof.json
   publish:
     needs: generate
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.dry_run == false)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
@@ -98,5 +77,126 @@ jobs:
           done < <(git diff --name-only -z HEAD FETCH_HEAD)
           gh auth setup-git
           git push origin FETCH_HEAD:main
+        env:
+          GH_TOKEN: ${{ github.token }}
+  plan_verification:
+    needs: generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      selected: ${{ steps.plan.outputs.selected }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: orbty-ai/unity-community-mirror
+          ref: 07d8a14280c267954c909f25e29e1908a6b2a9a2
+          path: _engine
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - if: github.event_name != 'schedule'
+        run: node --test _engine/scripts/verification.test.mjs
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: generated-catalog
+          path: /tmp/generated
+      - run: |
+          git fetch /tmp/generated/catalog.bundle HEAD
+          git show FETCH_HEAD:unity-catalog.json > unity-catalog.json
+          git show FETCH_HEAD:releases.lock.json > releases.lock.json
+      - id: plan
+        run: node _engine/scripts/verification.mjs
+        env:
+          VERIFY_EVENT: ${{ github.event_name }}
+          VERIFY_FULL: ${{ inputs.full_verify }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verification-plan
+          path: /tmp/verification-plan.json
+          retention-days: 7
+  verify_installation:
+    needs: plan_verification
+    if: needs.plan_verification.outputs.selected != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan_verification.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: orbty-ai/unity-community-mirror
+          ref: 07d8a14280c267954c909f25e29e1908a6b2a9a2
+          path: _engine
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: verification-plan
+          path: /tmp
+      - id: verify
+        run: node _engine/scripts/verify-catalog.mjs
+        env:
+          VERIFY_SHARD: ${{ matrix.shard }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: proof-${{ matrix.shard }}
+          path: /tmp/proof-${{ matrix.shard }}.json
+          retention-days: 7
+      - name: Expose verification failures
+        if: steps.verify.outputs.failed != '0'
+        run: exit 1
+  persist_verification:
+    needs: [generate, plan_verification, verify_installation, publish]
+    if: always() && needs.plan_verification.result == 'success' && github.ref == 'refs/heads/main' && (needs.publish.result == 'success' || github.event_name == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: orbty-ai/unity-community-mirror
+          ref: 07d8a14280c267954c909f25e29e1908a6b2a9a2
+          path: _engine
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: verification-plan
+          path: /tmp
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: needs.plan_verification.outputs.selected != '0'
+        with:
+          pattern: proof-*
+          merge-multiple: true
+          path: /tmp/proofs
+      - run: |
+          git fetch origin main
+          git checkout --detach FETCH_HEAD
+          mkdir -p /tmp/proofs
+          node _engine/scripts/verification.mjs merge
+          git config user.name 'Unity Verification'
+          git config user.email 'unity-intake@users.noreply.github.com'
+          git add verification-records.json
+          if ! git diff --cached --quiet; then git commit -m 'Record bounded installation proofs'; fi
+          gh auth setup-git
+          git push origin HEAD:main
         env:
           GH_TOKEN: ${{ github.token }}
