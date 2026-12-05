@@ -14,7 +14,8 @@
         "pluginId": "acardozzo.intake-test-fixture",
         "reason": "Delisted or revoked by maintainer"
       }
-    ]
+    ],
+    "reason": "Repository no longer discoverable with weunity-plugin topic"
   },
   "orbty-ai/weunity-plugin-intake-test-fixture": {
     "repoId": 1484776508,
