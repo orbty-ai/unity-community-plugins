@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths: ['.github/workflows/catalog.yml']
   schedule:
-    - cron: '45 */3 * * *'
+    - cron: '23,53 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -19,13 +19,14 @@ on:
         type: string
 permissions:
   contents: read
-concurrency:
-  group: community-catalog
-  cancel-in-progress: false
+  actions: read
 jobs:
   generate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      idle: ${{ steps.busy.outputs.idle }}
+      changed: ${{ steps.catalog.outputs.changed }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -34,27 +35,45 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: orbty-ai/unity-community-mirror
-          ref: 07d8a14280c267954c909f25e29e1908a6b2a9a2
+          ref: f62d5ad9ba7ece7f671b923cdacf833eafc48192
           path: _engine
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
-      - run: |
+      - id: busy
+        run: node _engine/scripts/skip-busy.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUSY_WORKFLOW: catalog.yml
+          BUSY_JOBS: generate,publish
+      - id: catalog
+        if: steps.busy.outputs.idle == 'true'
+        run: |
           node _engine/scripts/catalog.mjs
           git config user.name 'Unity Intake'
           git config user.email 'unity-intake@users.noreply.github.com'
           git add unity-catalog.json unity-marketplace.json identities.json releases.lock.json status.json directory.json last-snapshot.json
-          if ! git diff --cached --quiet; then git commit -m 'Regenerate community catalog'; fi
-          git bundle create /tmp/catalog.bundle HEAD
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+          if git diff --cached --quiet; then
+            echo changed=false >> "$GITHUB_OUTPUT"
+          else
+            echo changed=true >> "$GITHUB_OUTPUT"
+            git commit -m "community catalog from $(cat /tmp/catalog-source.txt)"
+            git bundle create /tmp/catalog.bundle HEAD
+          fi
+      - if: steps.catalog.outputs.changed == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
+          retention-days: 7
           name: generated-catalog
           path: |
             /tmp/catalog.bundle
   publish:
+    concurrency:
+      group: community-catalog-writes
+      cancel-in-progress: false
     needs: generate
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.dry_run == false)
+    if: needs.generate.outputs.changed == 'true' && needs.generate.outputs.idle == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -64,7 +83,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - if: needs.generate.outputs.changed == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: generated-catalog
           path: /tmp/validated
@@ -75,17 +95,27 @@ jobs:
           while IFS= read -r -d "" file; do
             case "$file" in unity-catalog.json|unity-marketplace.json|identities.json|releases.lock.json|status.json|directory.json|last-snapshot.json) ;; *) echo "Unexpected publication path"; exit 1;; esac
           done < <(git diff --name-only -z HEAD FETCH_HEAD)
+          git diff --binary HEAD FETCH_HEAD > /tmp/catalog.patch
+          source_message=$(git log -1 --format=%s FETCH_HEAD)
+          git fetch origin main
+          git checkout --detach FETCH_HEAD
+          git apply --3way /tmp/catalog.patch || test ! -s /tmp/catalog.patch
+          git config user.name 'Unity Intake'
+          git config user.email 'unity-intake@users.noreply.github.com'
+          if ! git diff --cached --quiet; then git commit -m "$source_message"; fi
           gh auth setup-git
-          git push origin FETCH_HEAD:main
+          git push origin HEAD:main
         env:
           GH_TOKEN: ${{ github.token }}
   plan_verification:
     needs: generate
+    if: needs.generate.outputs.idle == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       selected: ${{ steps.plan.outputs.selected }}
+      persist: ${{ steps.plan.outputs.persist }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -93,7 +123,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: orbty-ai/unity-community-mirror
-          ref: 07d8a14280c267954c909f25e29e1908a6b2a9a2
+          ref: f62d5ad9ba7ece7f671b923cdacf833eafc48192
           path: _engine
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -101,11 +131,13 @@ jobs:
           node-version: '24'
       - if: github.event_name != 'schedule'
         run: node --test _engine/scripts/verification.test.mjs
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - if: needs.generate.outputs.changed == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: generated-catalog
           path: /tmp/generated
-      - run: |
+      - if: needs.generate.outputs.changed == 'true'
+        run: |
           git fetch /tmp/generated/catalog.bundle HEAD
           git show FETCH_HEAD:unity-catalog.json > unity-catalog.json
           git show FETCH_HEAD:releases.lock.json > releases.lock.json
@@ -120,6 +152,9 @@ jobs:
           path: /tmp/verification-plan.json
           retention-days: 7
   verify_installation:
+    concurrency:
+      group: community-verification-${{ matrix.shard }}
+      cancel-in-progress: false
     needs: plan_verification
     if: needs.plan_verification.outputs.selected != '0'
     runs-on: ubuntu-latest
@@ -134,7 +169,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: orbty-ai/unity-community-mirror
-          ref: 07d8a14280c267954c909f25e29e1908a6b2a9a2
+          ref: f62d5ad9ba7ece7f671b923cdacf833eafc48192
           path: _engine
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -158,8 +193,11 @@ jobs:
         if: steps.verify.outputs.failed != '0'
         run: exit 1
   persist_verification:
+    concurrency:
+      group: community-catalog-writes
+      cancel-in-progress: false
     needs: [generate, plan_verification, verify_installation, publish]
-    if: always() && needs.plan_verification.result == 'success' && github.ref == 'refs/heads/main' && (needs.publish.result == 'success' || github.event_name == 'push')
+    if: always() && needs.plan_verification.outputs.persist == 'true' && needs.plan_verification.result == 'success' && github.ref == 'refs/heads/main' && (needs.publish.result == 'success' || github.event_name == 'push' || (needs.generate.outputs.changed == 'false' && (github.event_name == 'schedule' || inputs.dry_run == false)))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -171,7 +209,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: orbty-ai/unity-community-mirror
-          ref: 07d8a14280c267954c909f25e29e1908a6b2a9a2
+          ref: f62d5ad9ba7ece7f671b923cdacf833eafc48192
           path: _engine
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
