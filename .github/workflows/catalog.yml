@@ -1,6 +1,8 @@
 name: Community catalog
 run-name: Catalog ${{ inputs.validation_id }}
 on:
+  schedule:
+    - cron: '45 */3 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -74,7 +76,7 @@ jobs:
           path: /tmp/installer-proof.json
   publish:
     needs: generate
-    if: github.ref == 'refs/heads/main' && inputs.dry_run == false
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.dry_run == false)
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -1,0 +1,17 @@
+name: Report a plugin
+description: Report a community plugin that violates the listing policy
+title: '[PLUGIN_REPORT] '
+body:
+  - type: input
+    id: plugin
+    attributes:
+      label: Qualified plugin ID and version
+    validations:
+      required: true
+  - type: textarea
+    id: issue
+    attributes:
+      label: Problem and evidence
+      description: Do not post secrets or exploit details. Use a private security advisory for sensitive vulnerabilities.
+    validations:
+      required: true
