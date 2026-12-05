@@ -1,10 +1,4 @@
 {
   "directoryVersion": 1,
-  "plugins": [
-    {
-      "id": "acardozzo.intake-test-fixture",
-      "repository": "acardozzo/weunity-plugin-fixture",
-      "stars": 0
-    }
-  ]
+  "plugins": []
 }
