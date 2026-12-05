@@ -1,5 +1,10 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-05T00:00:00Z",
-  "plugins": []
+  "generatedAt": "2026-12-05T14:50:57.727297Z",
+  "plugins": [
+    {
+      "pluginKey": "acardozzo.intake-test-fixture",
+      "reason": "Temporary intake fixture completed; revoke and leave the store empty"
+    }
+  ]
 }
