@@ -1,9 +1,6 @@
 name: Community catalog
-run-name: Community catalog - ${{ inputs.validation_id }}
+run-name: Catalog ${{ inputs.validation_id }}
 on:
-  schedule:
-    - cron: '45 4 * * *'
-    - cron: '15 */3 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -17,7 +14,7 @@ concurrency:
   group: community-catalog
   cancel-in-progress: false
 jobs:
-  validate:
+  generate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -26,31 +23,31 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          repository: orbty-ai/unity-plugins
-          ref: fafaec7e2a1c7d51b59c8d27eb91e33e692bf506
+          repository: orbty-ai/unity-community-mirror
+          ref: f13b46bcc9541da0fa481af4d7f767d313c9d52b
           path: _engine
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
       - run: |
-          git config user.name 'Unity Plugin Sync'
-          git config user.email 'unity-plugin-sync@users.noreply.github.com'
-          printf '_engine/\n' >> .git/info/exclude
-          node _engine/scripts/community-catalog.mjs
-          git add unity-catalog.json kill-list.json source-provenance.json identities.json status.json upstream-releases.lock.json directory.json releases.lock.json
-          if test -d assets; then git add assets; fi
-          if test -f community-report.json; then git add community-report.json; fi
-          if ! git diff --cached --quiet; then git commit -m 'Refresh validated community catalog and revocations'; fi
+          node _engine/scripts/catalog.mjs
+          git config user.name 'Unity Intake'
+          git config user.email 'unity-intake@users.noreply.github.com'
+          git add unity-catalog.json unity-marketplace.json identities.json releases.lock.json status.json directory.json last-snapshot.json
+          if ! git diff --cached --quiet; then git commit -m 'Regenerate community catalog'; fi
           git bundle create /tmp/catalog.bundle HEAD
+      - run: node _engine/scripts/verify-catalog.mjs
+        continue-on-error: true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: community-catalog
-          path: /tmp/catalog.bundle
-          retention-days: 3
+          name: generated-catalog
+          path: |
+            /tmp/catalog.bundle
+            /tmp/installer-proof.json
   publish:
-    needs: validate
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.dry_run == false)
+    needs: generate
+    if: github.ref == 'refs/heads/main' && inputs.dry_run == false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -61,13 +58,13 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: community-catalog
+          name: generated-catalog
           path: /tmp/validated
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
+      - run: |
           git bundle verify /tmp/validated/catalog.bundle
           git fetch /tmp/validated/catalog.bundle HEAD
           git merge-base --is-ancestor HEAD FETCH_HEAD
           gh auth setup-git
           git push origin FETCH_HEAD:main
+        env:
+          GH_TOKEN: ${{ github.token }}

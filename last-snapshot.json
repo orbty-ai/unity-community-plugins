@@ -1,0 +1,16 @@
+{
+  "catalog": {
+    "catalogVersion": 2,
+    "name": "Unity Community Plugins",
+    "owner": "orbty-ai",
+    "plugins": []
+  },
+  "active": [],
+  "identities": {},
+  "locks": {},
+  "status": {},
+  "directory": {
+    "directoryVersion": 1,
+    "plugins": []
+  }
+}
