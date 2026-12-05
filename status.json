@@ -1,0 +1,24 @@
+{
+  "acardozzo/weunity-plugin-fixture": {
+    "repoId": 1484777840,
+    "state": "listed",
+    "releases": [
+      {
+        "tag": "v1.0.0",
+        "state": "listed",
+        "pluginId": "acardozzo.intake-test-fixture"
+      }
+    ]
+  },
+  "orbty-ai/weunity-plugin-intake-test-fixture": {
+    "repoId": 1484776508,
+    "state": "rejected",
+    "releases": [
+      {
+        "tag": "v1.0.0",
+        "state": "rejected",
+        "reason": "orbty-ai.intake-test-fixture uses a name reserved for official Unity plugins; only Unity's official catalog may list it"
+      }
+    ]
+  }
+}

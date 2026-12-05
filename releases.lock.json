@@ -1,0 +1,11 @@
+{
+  "acardozzo/weunity-plugin-fixture@v1.0.0": {
+    "pluginId": "acardozzo.intake-test-fixture",
+    "version": "1.0.0",
+    "repoId": 1484777840,
+    "sourceCommit": "065b35b36beaa17c79e77a18719e88aca6a3d448",
+    "commit": "68e547557bafbae385fd2438bfbdc04bf1b06aee",
+    "contentHash": "4160f27f1a0761ca5c0dbb0e4e228f18d778fe9e070d37e2ab197129bd2a01fa",
+    "firstSeen": "2026-12-05T14:44:52.305Z"
+  }
+}

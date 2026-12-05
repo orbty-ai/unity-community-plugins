@@ -2,5 +2,37 @@
   "catalogVersion": 2,
   "name": "Unity Community Plugins",
   "owner": "orbty-ai",
-  "plugins": []
+  "plugins": [
+    {
+      "id": "acardozzo.intake-test-fixture",
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/orbty-ai/unity-community-mirror.git",
+        "ref": "acardozzo/weunity-plugin-fixture/1.0.0"
+      },
+      "description": "Temporary data-only community intake test fixture; will be deleted",
+      "categories": [],
+      "releases": [
+        {
+          "version": "1.0.0",
+          "commit": "68e547557bafbae385fd2438bfbdc04bf1b06aee",
+          "contentHash": "4160f27f1a0761ca5c0dbb0e4e228f18d778fe9e070d37e2ab197129bd2a01fa",
+          "execution": "data",
+          "minimumUnity": "1.4.246",
+          "name": "Intake Test Fixture",
+          "contributes": [
+            {
+              "kind": "syntaxes",
+              "name": "Fixture",
+              "detail": ".weunityfixture"
+            }
+          ],
+          "fileTypes": [
+            "weunityfixture"
+          ],
+          "license": "MIT"
+        }
+      ]
+    }
+  ]
 }

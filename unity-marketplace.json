@@ -1,5 +1,15 @@
 {
   "name": "Unity Community Plugins",
   "owner": "orbty-ai",
-  "plugins": []
+  "plugins": [
+    {
+      "id": "acardozzo.intake-test-fixture",
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/orbty-ai/unity-community-mirror.git",
+        "ref": "68e547557bafbae385fd2438bfbdc04bf1b06aee"
+      },
+      "description": "Temporary data-only community intake test fixture; will be deleted"
+    }
+  ]
 }
